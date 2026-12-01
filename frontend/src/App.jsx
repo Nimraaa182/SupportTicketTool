@@ -2,6 +2,8 @@
 import { useState, useEffect } from 'react'
 import './App.css'
 
+const API_URL = 'http://localhost:5000/api/tickets'
+
 function App() {
   const [tickets, setTickets] = useState([])
   const [search, setSearch] = useState('')
@@ -13,43 +15,64 @@ function App() {
   const [category, setCategory] = useState('Technical')
   const [priority, setPriority] = useState('Medium')
 
-  // Fetch tickets
-  useEffect(() => {
-    fetch('http://localhost:5000/api/tickets')
-      .then(response => {
-        if (!response.ok) {
-          throw new Error('Failed to fetch tickets')
-        }
-        return response.json()
-      })
-      .then(data => {
-        const formattedTickets = data.map(ticket => ({
-          ...ticket,
-          id: `TKT-${ticket._id}`
-        }))
-        setTickets(formattedTickets)
-      })
-      .catch(error => console.log(error))
-  }, [])
+  const [loading, setLoading] = useState(true)
+  const [detailsLoading, setDetailsLoading] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
 
-  // Create ticket
-  async function createTicket(event) {
-    event.preventDefault()
-
-    const newTicket = {
-      subject,
-      description,
-      category,
-      priority
+  function formatTicket(ticket) {
+    return {
+      ...ticket,
+      id: `TKT-${ticket._id}`
     }
+  }
+
+  // GET all tickets
+  async function fetchTickets() {
+    setLoading(true)
+    setError('')
 
     try {
-      const response = await fetch('http://localhost:5000/api/tickets', {
+      const response = await fetch(API_URL)
+
+      if (!response.ok) {
+        throw new Error('Unable to fetch tickets')
+      }
+
+      const data = await response.json()
+      setTickets(data.map(formatTicket))
+
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    fetchTickets()
+  }, [])
+
+  // POST - Create ticket
+  async function createTicket(event) {
+    event.preventDefault()
+    setSaving(true)
+    setError('')
+    setSuccess('')
+
+    try {
+      const response = await fetch(API_URL, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify(newTicket)
+        body: JSON.stringify({
+          title: subject,
+          description,
+          category,
+          priority
+        })
       })
 
       const data = await response.json()
@@ -58,14 +81,9 @@ function App() {
         throw new Error(data.message || 'Unable to create ticket')
       }
 
-      const createdTicket = {
-        ...data.ticket,
-        id: `TKT-${data.ticket._id}`
-      }
-
-      setTickets(currentTickets => [
-        ...currentTickets,
-        createdTicket
+      setTickets(current => [
+        formatTicket(data.ticket),
+        ...current
       ])
 
       setSubject('')
@@ -73,54 +91,82 @@ function App() {
       setCategory('Technical')
       setPriority('Medium')
       setShowForm(false)
+      setSuccess('Ticket created successfully!')
 
-      alert('Your support ticket has been created!')
-
-    } catch (error) {
-      console.log(error)
-      alert(error.message)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setSaving(false)
     }
   }
 
-  // Update ticket status
-  async function updateTicketStatus(ticketId, newStatus) {
+  // GET - View individual ticket details
+  async function viewTicket(ticketId) {
+    setDetailsLoading(true)
+    setSelectedTicket(null)
+    setError('')
+    setSuccess('')
+
     try {
-      const response = await fetch(
-        `http://localhost:5000/api/tickets/${ticketId}`,
-        {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({ status: newStatus })
-        }
-      )
+      const response = await fetch(`${API_URL}/${ticketId}`)
+
+      const data = await response.json()
 
       if (!response.ok) {
-        throw new Error('Failed to update ticket')
+        throw new Error(data.message || 'Unable to load ticket details')
       }
 
-      setTickets(currentTickets =>
-        currentTickets.map(ticket =>
-          ticket._id === ticketId
-            ? { ...ticket, status: newStatus }
-            : ticket
+      setSelectedTicket(formatTicket(data))
+
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setDetailsLoading(false)
+    }
+  }
+
+  // PUT - Update status or priority
+  async function updateTicket(ticketId, field, value) {
+    setError('')
+    setSuccess('')
+
+    try {
+      const response = await fetch(`${API_URL}/${ticketId}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          [field]: value
+        })
+      })
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.message || 'Unable to update ticket')
+      }
+
+      const updatedTicket = formatTicket(data.ticket)
+
+      setTickets(current =>
+        current.map(ticket =>
+          ticket._id === ticketId ? updatedTicket : ticket
         )
       )
 
-      setSelectedTicket(currentTicket =>
-        currentTicket?._id === ticketId
-          ? { ...currentTicket, status: newStatus }
-          : currentTicket
+      setSelectedTicket(current =>
+        current?._id === ticketId ? updatedTicket : current
       )
 
-    } catch (error) {
-      console.log(error)
-      alert('Could not update ticket status')
+      setSuccess(`${field === 'status' ? 'Status' : 'Priority'} updated successfully!`)
+
+    } catch (err) {
+      setError(err.message)
     }
   }
 
-  // Delete ticket
+  // DELETE - Delete ticket
   async function deleteTicket(ticketId) {
     const confirmed = window.confirm(
       'Are you sure you want to delete this ticket?'
@@ -128,31 +174,32 @@ function App() {
 
     if (!confirmed) return
 
+    setError('')
+    setSuccess('')
+
     try {
-      const response = await fetch(
-        `http://localhost:5000/api/tickets/${ticketId}`,
-        {
-          method: 'DELETE'
-        }
-      )
+      const response = await fetch(`${API_URL}/${ticketId}`, {
+        method: 'DELETE'
+      })
+
+      const data = await response.json()
 
       if (!response.ok) {
-        throw new Error('Failed to delete ticket')
+        throw new Error(data.message || 'Unable to delete ticket')
       }
 
-      setTickets(currentTickets =>
-        currentTickets.filter(ticket => ticket._id !== ticketId)
+      setTickets(current =>
+        current.filter(ticket => ticket._id !== ticketId)
       )
 
-      setSelectedTicket(currentTicket =>
-        currentTicket?._id === ticketId ? null : currentTicket
-      )
+      if (selectedTicket?._id === ticketId) {
+        setSelectedTicket(null)
+      }
 
-      alert('Ticket deleted successfully!')
+      setSuccess('Ticket deleted successfully!')
 
-    } catch (error) {
-      console.log(error)
-      alert('Could not delete ticket')
+    } catch (err) {
+      setError(err.message)
     }
   }
 
@@ -183,6 +230,7 @@ function App() {
           </a>
 
           <button
+            type="button"
             className="nav-link nav-button"
             onClick={() => setShowForm(true)}
           >
@@ -208,8 +256,23 @@ function App() {
             <h1>Support Dashboard</h1>
           </div>
 
-          <button className="profile-button">N</button>
+          <button type="button" className="profile-button">N</button>
         </header>
+
+        {/* API Messages */}
+        {error && (
+          <div className="error-message">
+            {error}
+            <button type="button" onClick={() => setError('')}>✕</button>
+          </div>
+        )}
+
+        {success && (
+          <div className="success-message">
+            {success}
+            <button type="button" onClick={() => setSuccess('')}>✕</button>
+          </div>
+        )}
 
         {/* Dashboard Statistics */}
         <section className="dashboard-section" id="dashboard">
@@ -221,6 +284,7 @@ function App() {
             </div>
 
             <button
+              type="button"
               className="create-button"
               onClick={() => setShowForm(true)}
             >
@@ -239,25 +303,19 @@ function App() {
             <div className="stat-card">
               <div className="stat-icon orange">◷</div>
               <p>Open Tickets</p>
-              <h2>
-                {tickets.filter(t => t.status === 'Open').length}
-              </h2>
+              <h2>{tickets.filter(t => t.status === 'Open').length}</h2>
             </div>
 
             <div className="stat-card">
               <div className="stat-icon purple">↻</div>
               <p>In Progress</p>
-              <h2>
-                {tickets.filter(t => t.status === 'In Progress').length}
-              </h2>
+              <h2>{tickets.filter(t => t.status === 'In Progress').length}</h2>
             </div>
 
             <div className="stat-card">
               <div className="stat-icon green">✓</div>
               <p>Resolved</p>
-              <h2>
-                {tickets.filter(t => t.status === 'Resolved').length}
-              </h2>
+              <h2>{tickets.filter(t => t.status === 'Resolved').length}</h2>
             </div>
 
           </div>
@@ -274,6 +332,7 @@ function App() {
               </div>
 
               <button
+                type="button"
                 className="close-button"
                 onClick={() => setShowForm(false)}
               >
@@ -330,7 +389,6 @@ function App() {
               </div>
 
               <div className="form-actions">
-
                 <button
                   type="button"
                   className="cancel-button"
@@ -339,18 +397,29 @@ function App() {
                   Cancel
                 </button>
 
-                <button type="submit" className="create-button">
-                  Submit Ticket
+                <button
+                  type="submit"
+                  className="create-button"
+                  disabled={saving}
+                >
+                  {saving ? 'Creating...' : 'Submit Ticket'}
                 </button>
-
               </div>
+
             </form>
           </section>
         )}
 
         {/* Ticket Details */}
+        {detailsLoading && (
+          <section className="ticket-form-section">
+            Loading ticket details...
+          </section>
+        )}
+
         {selectedTicket && (
           <section className="ticket-form-section details-section">
+
             <div className="form-heading">
               <div>
                 <h2>Ticket Details</h2>
@@ -358,6 +427,7 @@ function App() {
               </div>
 
               <button
+                type="button"
                 className="close-button"
                 onClick={() => setSelectedTicket(null)}
               >
@@ -366,17 +436,31 @@ function App() {
             </div>
 
             <div className="ticket-details">
+
               <p><strong>Subject:</strong> {selectedTicket.subject}</p>
+
               <p><strong>Description:</strong></p>
               <p>{selectedTicket.description || 'No description provided.'}</p>
+
               <p><strong>Category:</strong> {selectedTicket.category}</p>
-              <p><strong>Priority:</strong> {selectedTicket.priority}</p>
+
+              <label><strong>Priority:</strong></label>
+              <select
+                value={selectedTicket.priority}
+                onChange={event =>
+                  updateTicket(selectedTicket._id, 'priority', event.target.value)
+                }
+              >
+                <option value="Low">Low</option>
+                <option value="Medium">Medium</option>
+                <option value="High">High</option>
+              </select>
 
               <label><strong>Status:</strong></label>
               <select
                 value={selectedTicket.status}
                 onChange={event =>
-                  updateTicketStatus(selectedTicket._id, event.target.value)
+                  updateTicket(selectedTicket._id, 'status', event.target.value)
                 }
                 className={`status ${selectedTicket.status.toLowerCase().replace(' ', '-')}`}
               >
@@ -384,6 +468,7 @@ function App() {
                 <option value="In Progress">In Progress</option>
                 <option value="Resolved">Resolved</option>
               </select>
+
             </div>
           </section>
         )}
@@ -420,59 +505,82 @@ function App() {
               </thead>
 
               <tbody>
-                {filteredTickets.map(ticket => (
-                  <tr key={ticket._id}>
-                    <td className="ticket-id">{ticket.id}</td>
-                    <td>{ticket.subject}</td>
-                    <td>{ticket.category}</td>
 
-                    <td>
-                      <span className={`priority ${ticket.priority.toLowerCase()}`}>
-                        {ticket.priority}
-                      </span>
-                    </td>
-
-                    <td>
-                      <select
-                        value={ticket.status}
-                        onChange={event =>
-                          updateTicketStatus(ticket._id, event.target.value)
-                        }
-                        className={`status ${ticket.status.toLowerCase().replace(' ', '-')}`}
-                      >
-                        <option value="Open">Open</option>
-                        <option value="In Progress">In Progress</option>
-                        <option value="Resolved">Resolved</option>
-                      </select>
-                    </td>
-
-                    <td className="action-buttons">
-                      <button
-                        className="view-button"
-                        onClick={() => setSelectedTicket(ticket)}
-                      >
-                        View
-                      </button>
-
-                      <button
-                        className="delete-button"
-                        onClick={() => deleteTicket(ticket._id)}
-                      >
-                        Delete
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-
-                {filteredTickets.length === 0 && (
+                {loading ? (
                   <tr>
                     <td colSpan="6" className="empty-message">
-                      No matching tickets found.
+                      Loading tickets...
                     </td>
                   </tr>
-                )}
-              </tbody>
+                ) : (
+                  <>
+                    {filteredTickets.map(ticket => (
+                      <tr key={ticket._id}>
 
+                        <td className="ticket-id">{ticket.id}</td>
+                        <td>{ticket.subject}</td>
+                        <td>{ticket.category}</td>
+
+                        <td>
+                          <select
+                            value={ticket.priority}
+                            onChange={event =>
+                              updateTicket(ticket._id, 'priority', event.target.value)
+                            }
+                          >
+                            <option value="Low">Low</option>
+                            <option value="Medium">Medium</option>
+                            <option value="High">High</option>
+                          </select>
+                        </td>
+
+                        <td>
+                          <select
+                            value={ticket.status}
+                            onChange={event =>
+                              updateTicket(ticket._id, 'status', event.target.value)
+                            }
+                            className={`status ${ticket.status.toLowerCase().replace(' ', '-')}`}
+                          >
+                            <option value="Open">Open</option>
+                            <option value="In Progress">In Progress</option>
+                            <option value="Resolved">Resolved</option>
+                          </select>
+                        </td>
+
+                        <td className="action-buttons">
+
+                          <button
+                            type="button"
+                            className="view-button"
+                            onClick={() => viewTicket(ticket._id)}
+                          >
+                            View
+                          </button>
+
+                          <button
+                            type="button"
+                            className="delete-button"
+                            onClick={() => deleteTicket(ticket._id)}
+                          >
+                            Delete
+                          </button>
+
+                        </td>
+                      </tr>
+                    ))}
+
+                    {filteredTickets.length === 0 && (
+                      <tr>
+                        <td colSpan="6" className="empty-message">
+                          No matching tickets found.
+                        </td>
+                      </tr>
+                    )}
+                  </>
+                )}
+
+              </tbody>
             </table>
           </div>
         </section>
