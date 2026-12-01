@@ -6,6 +6,7 @@ function App() {
   const [tickets, setTickets] = useState([])
   const [search, setSearch] = useState('')
   const [showForm, setShowForm] = useState(false)
+  const [selectedTicket, setSelectedTicket] = useState(null)
 
   const [subject, setSubject] = useState('')
   const [description, setDescription] = useState('')
@@ -57,9 +58,14 @@ function App() {
         throw new Error(data.message || 'Unable to create ticket')
       }
 
+      const createdTicket = {
+        ...data.ticket,
+        id: `TKT-${data.ticket._id}`
+      }
+
       setTickets(currentTickets => [
         ...currentTickets,
-        data.ticket
+        createdTicket
       ])
 
       setSubject('')
@@ -102,6 +108,12 @@ function App() {
         )
       )
 
+      setSelectedTicket(currentTicket =>
+        currentTicket?._id === ticketId
+          ? { ...currentTicket, status: newStatus }
+          : currentTicket
+      )
+
     } catch (error) {
       console.log(error)
       alert('Could not update ticket status')
@@ -130,6 +142,10 @@ function App() {
 
       setTickets(currentTickets =>
         currentTickets.filter(ticket => ticket._id !== ticketId)
+      )
+
+      setSelectedTicket(currentTicket =>
+        currentTicket?._id === ticketId ? null : currentTicket
       )
 
       alert('Ticket deleted successfully!')
@@ -332,6 +348,46 @@ function App() {
           </section>
         )}
 
+        {/* Ticket Details */}
+        {selectedTicket && (
+          <section className="ticket-form-section details-section">
+            <div className="form-heading">
+              <div>
+                <h2>Ticket Details</h2>
+                <p>{selectedTicket.id}</p>
+              </div>
+
+              <button
+                className="close-button"
+                onClick={() => setSelectedTicket(null)}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="ticket-details">
+              <p><strong>Subject:</strong> {selectedTicket.subject}</p>
+              <p><strong>Description:</strong></p>
+              <p>{selectedTicket.description || 'No description provided.'}</p>
+              <p><strong>Category:</strong> {selectedTicket.category}</p>
+              <p><strong>Priority:</strong> {selectedTicket.priority}</p>
+
+              <label><strong>Status:</strong></label>
+              <select
+                value={selectedTicket.status}
+                onChange={event =>
+                  updateTicketStatus(selectedTicket._id, event.target.value)
+                }
+                className={`status ${selectedTicket.status.toLowerCase().replace(' ', '-')}`}
+              >
+                <option value="Open">Open</option>
+                <option value="In Progress">In Progress</option>
+                <option value="Resolved">Resolved</option>
+              </select>
+            </div>
+          </section>
+        )}
+
         {/* Tickets Table */}
         <section className="tickets-section" id="tickets">
 
@@ -390,17 +446,17 @@ function App() {
                       </select>
                     </td>
 
-                    <td>
+                    <td className="action-buttons">
                       <button
+                        className="view-button"
+                        onClick={() => setSelectedTicket(ticket)}
+                      >
+                        View
+                      </button>
+
+                      <button
+                        className="delete-button"
                         onClick={() => deleteTicket(ticket._id)}
-                        style={{
-                          background: '#fee2e2',
-                          color: '#dc2626',
-                          border: 'none',
-                          padding: '8px 12px',
-                          borderRadius: '6px',
-                          cursor: 'pointer'
-                        }}
                       >
                         Delete
                       </button>
